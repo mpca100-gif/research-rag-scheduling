@@ -1,0 +1,1372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Adaptive Speculative Decoding &amp; Cost-Aware RAG Scheduling — Research Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  button, select, summary, input:not([type="checkbox"],[type="radio"]) { min-height: 2.25rem; }
+  body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+  :root{
+    --bg:#eef1f6; --bg2:#e3e9f2; --panel:#ffffff; --panel2:#f7f9fc; --ink:#0d1526; --muted:#5b6b82;
+    --line:#d3dce9; --line2:#b9c7da;
+    --violet:#5b3df0; --violet-soft:#ece8ff; --teal:#0b7a6e; --teal-soft:#dcf3ef;
+    --amber:#b45f06; --amber-soft:#fdeeda; --red:#c22e3d; --red-soft:#fde8ea;
+    --lime:#4d7c0f; --blue:#1d5fd6; --blue-soft:#e2ecfd;
+    --console:#0c1322; --console2:#121d33; --console-ink:#e8eef9; --console-muted:#8fa3c0;
+    --shadow:0 18px 44px rgba(13,27,52,.10); --radius:18px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#080e1a; --bg2:#0b1322; --panel:#101a2c; --panel2:#0d1626; --ink:#e9effa; --muted:#9db0ca;
+      --line:#22334f; --line2:#2e4568;
+      --violet:#9d8bff; --violet-soft:#241d4d; --teal:#3fd3bd; --teal-soft:#0c2f2c;
+      --amber:#f5b15c; --amber-soft:#3a270e; --red:#ff8291; --red-soft:#3d1620;
+      --lime:#b5dd6b; --blue:#7fb0ff; --blue-soft:#16294d;
+      --console:#060b15; --console2:#0c1526; --shadow:0 18px 44px rgba(0,0,0,.42);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:
+    radial-gradient(900px 480px at 88% -6%, color-mix(in srgb, var(--violet) 16%, transparent), transparent 60%),
+    radial-gradient(760px 420px at -8% 12%, color-mix(in srgb, var(--teal) 13%, transparent), transparent 60%),
+    linear-gradient(180deg,var(--bg),var(--bg2));
+    color:var(--ink);font-family:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5;
+    -webkit-font-smoothing:antialiased}
+  .mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 20px 72px}
+  a{color:var(--blue)}
+  /* ---------- top strip ---------- */
+  .strip{position:sticky;top:0;z-index:40;backdrop-filter:blur(12px);
+    background:color-mix(in srgb, var(--bg) 82%, transparent);border-bottom:1px solid var(--line)}
+  .strip-in{max-width:1180px;margin:0 auto;padding:10px 20px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
+  .strip .brand{font-weight:800;letter-spacing:.02em;font-size:.92rem;display:flex;align-items:center;gap:10px}
+  .brand .dot{width:11px;height:11px;border-radius:3px;background:linear-gradient(135deg,var(--violet),var(--teal));flex:none}
+  .pill{display:inline-flex;align-items:center;gap:7px;font-family:"IBM Plex Mono",monospace;font-size:.68rem;font-weight:600;
+    letter-spacing:.06em;text-transform:uppercase;padding:6px 11px;border-radius:999px;border:1px solid var(--line2);color:var(--muted);background:var(--panel)}
+  .pill.warn{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,var(--line));background:var(--amber-soft)}
+  .pill.live-ok{color:var(--teal);border-color:color-mix(in srgb,var(--teal) 50%,var(--line));background:var(--teal-soft)}
+  .pill .live{width:7px;height:7px;border-radius:50%;background:var(--teal)}
+  /* ---------- hero ---------- */
+  .hero{display:grid;grid-template-columns:1.12fr .88fr;gap:34px;align-items:center;padding:52px 0 30px}
+  .kicker{font-family:"IBM Plex Mono",monospace;font-size:.72rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--violet)}
+  h1{font-size:clamp(2.05rem,5.2vw,3.55rem);line-height:1.04;letter-spacing:-.025em;margin:14px 0 16px;font-weight:900}
+  h1 .grad{background:linear-gradient(92deg,var(--violet),var(--teal));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lede{font-size:1.06rem;color:var(--muted);max-width:36em;margin:0 0 22px}
+  .lede strong{color:var(--ink)}
+  .stack-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px}
+  .chip{font-family:"IBM Plex Mono",monospace;font-size:.74rem;font-weight:600;padding:7px 12px;border-radius:9px;
+    background:var(--panel);border:1px solid var(--line);box-shadow:0 2px 8px rgba(13,27,52,.05)}
+  .chip b{color:var(--violet)}
+  .hero-cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .btn{appearance:none;border:0;cursor:pointer;font:inherit;font-weight:700;font-size:.95rem;border-radius:13px;
+    padding:13px 22px;min-height:48px;display:inline-flex;align-items:center;gap:9px;text-decoration:none;transition:transform .15s,box-shadow .15s}
+  .btn.primary{background:linear-gradient(120deg,var(--violet),#3b5bdb);color:#fff;box-shadow:0 12px 26px color-mix(in srgb,var(--violet) 38%,transparent)}
+  .btn.primary:hover{transform:translateY(-1px)}
+  .btn.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line2)}
+  .hero-note{font-size:.82rem;color:var(--muted)}
+  /* pipeline console */
+  .console{background:linear-gradient(165deg,var(--console2),var(--console));color:var(--console-ink);
+    border-radius:20px;padding:20px;box-shadow:var(--shadow);border:1px solid #26395c;position:relative;overflow:hidden}
+  .console::before{content:"";position:absolute;inset:0;background:
+    linear-gradient(rgba(140,170,220,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(140,170,220,.055) 1px,transparent 1px);
+    background-size:26px 26px;pointer-events:none}
+  .console>*{position:relative}
+  .console-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px}
+  .console-head .t{font-family:"IBM Plex Mono",monospace;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--console-muted)}
+  .console-head .dots{display:flex;gap:6px}.console-head .dots i{width:9px;height:9px;border-radius:50%;background:#2c4166;display:block}
+  .pipe{display:flex;flex-direction:column;gap:0}
+  .node{display:flex;gap:12px;align-items:flex-start;background:rgba(20,34,58,.72);border:1px solid #2a3f63;border-radius:13px;padding:11px 13px}
+  .node .ic{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-family:"IBM Plex Mono",monospace;font-weight:700;font-size:.8rem}
+  .node h4{margin:0;font-size:.9rem}.node p{margin:1px 0 0;font-size:.76rem;color:var(--console-muted);line-height:1.4}
+  .node .tag{margin-left:auto;flex:none;font-family:"IBM Plex Mono",monospace;font-size:.66rem;font-weight:700;padding:4px 8px;border-radius:999px}
+  .connector{width:2px;height:16px;margin-left:29px;background:repeating-linear-gradient(180deg,#3d5a8a 0 4px,transparent 4px 8px)}
+  .routes3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .route-mini{border-radius:12px;padding:10px;border:1px solid #2a3f63;background:rgba(20,34,58,.72);text-align:left}
+  .route-mini .rt{font-family:"IBM Plex Mono",monospace;font-size:.68rem;font-weight:700;letter-spacing:.05em}
+  .route-mini p{margin:3px 0 0;font-size:.7rem;color:var(--console-muted);line-height:1.35}
+  .console-foot{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
+  .console-foot .cf{background:rgba(20,34,58,.72);border:1px solid #2a3f63;border-radius:12px;padding:10px 12px}
+  .cf .v{font-family:"IBM Plex Mono",monospace;font-weight:700;font-size:1.08rem}
+  .cf .l{font-size:.66rem;color:var(--console-muted);text-transform:uppercase;letter-spacing:.07em;margin-top:2px}
+  /* ---------- sections ---------- */
+  section{margin-top:44px}
+  .sec-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px;margin-bottom:18px}
+  .sec-head h2{font-size:clamp(1.45rem,3.4vw,2rem);letter-spacing:-.02em;margin:6px 0 0;font-weight:850}
+  .sec-head .sub{color:var(--muted);max-width:34em;margin:0;font-size:.94rem}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+  /* lab */
+  .lab{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+  .lab-card{padding:22px}
+  .lab-card h3{margin:0 0 4px;font-size:1.05rem}
+  .lab-card .hint{color:var(--muted);font-size:.85rem;margin:0 0 16px}
+  .presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .preset{appearance:none;cursor:pointer;font:inherit;font-size:.8rem;font-weight:650;padding:9px 13px;min-height:40px;
+    border-radius:999px;border:1px solid var(--line2);background:var(--panel2);color:var(--ink);transition:all .15s;text-align:left}
+  .preset small{display:block;font-family:"IBM Plex Mono",monospace;font-size:.62rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .preset.active{border-color:var(--violet);background:var(--violet-soft);color:var(--ink)}
+  .preset.active small{color:var(--violet)}
+  label.fld{display:block;font-family:"IBM Plex Mono",monospace;font-size:.68rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+  textarea{width:100%;font:inherit;font-size:1rem;line-height:1.45;padding:14px 15px;border-radius:14px;resize:vertical;min-height:86px;
+    border:1.5px solid var(--line2);background:var(--panel2);color:var(--ink)}
+  textarea:focus{outline:2px solid color-mix(in srgb,var(--violet) 55%,transparent);outline-offset:1px;border-color:var(--violet)}
+  .sliders{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:18px}
+  .slider-box{background:var(--panel2);border:1px solid var(--line);border-radius:13px;padding:12px 13px}
+  .slider-box .lab-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .slider-box .name{font-size:.76rem;font-weight:700}
+  .slider-box .val{font-family:"IBM Plex Mono",monospace;font-weight:700;color:var(--violet);font-size:.9rem}
+  .slider-box .desc{font-size:.68rem;color:var(--muted);line-height:1.35;margin-top:2px}
+  input[type=range]{width:100%;accent-color:var(--violet);min-height:36px;cursor:pointer;margin:2px 0 0}
+  .run-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}
+  .run-row .note{font-size:.78rem;color:var(--muted)}
+  /* score panel */
+  .score-top{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .gauge{position:relative;width:128px;height:128px;flex:none}
+  .gauge svg{transform:rotate(-90deg)}
+  .gauge .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .gauge .num{font-family:"IBM Plex Mono",monospace;font-size:1.65rem;font-weight:700;line-height:1}
+  .gauge .cap{font-size:.6rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-top:4px;font-family:"IBM Plex Mono",monospace}
+  .route-verdict{flex:1;min-width:210px}
+  .route-badge{display:inline-flex;align-items:center;gap:8px;font-family:"IBM Plex Mono",monospace;font-weight:700;font-size:.8rem;
+    letter-spacing:.05em;padding:8px 14px;border-radius:999px;text-transform:uppercase}
+  .route-badge.cache{background:var(--teal-soft);color:var(--teal)}
+  .route-badge.bm25{background:var(--amber-soft);color:var(--amber)}
+  .route-badge.dense{background:var(--violet-soft);color:var(--violet)}
+  .route-verdict h3{font-size:1.28rem;margin:10px 0 5px;letter-spacing:-.01em}
+  .route-verdict p{margin:0;color:var(--muted);font-size:.9rem}
+  .features{margin-top:20px;display:flex;flex-direction:column;gap:10px}
+  .feat{display:grid;grid-template-columns:150px 1fr 44px;gap:12px;align-items:center;font-size:.8rem}
+  .feat .fn{font-weight:650}
+  .feat .fn small{display:block;color:var(--muted);font-weight:500;font-size:.68rem}
+  .bar{height:9px;border-radius:99px;background:var(--bg2);overflow:hidden;border:1px solid var(--line)}
+  .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--violet),var(--teal));transition:width .6s cubic-bezier(.2,.8,.2,1)}
+  .feat .fv{font-family:"IBM Plex Mono",monospace;font-weight:700;text-align:right}
+  .thresholds{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+  .th{flex:1;min-width:130px;border:1px dashed var(--line2);border-radius:12px;padding:10px 12px;font-size:.74rem;color:var(--muted)}
+  .th b{display:block;font-family:"IBM Plex Mono",monospace;font-size:.72rem;letter-spacing:.04em}
+  .th.on{border-style:solid}
+  .th.on.cache{border-color:var(--teal);background:var(--teal-soft)} .th.on.cache b{color:var(--teal)}
+  .th.on.bm25{border-color:var(--amber);background:var(--amber-soft)} .th.on.bm25 b{color:var(--amber)}
+  .th.on.dense{border-color:var(--violet);background:var(--violet-soft)} .th.on.dense b{color:var(--violet)}
+  /* steps */
+  .steps{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:18px}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px 14px;opacity:.45;transition:all .3s}
+  .step .sn{font-family:"IBM Plex Mono",monospace;font-size:.64rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  .step h4{margin:5px 0 3px;font-size:.88rem}
+  .step p{margin:0;font-size:.74rem;color:var(--muted);line-height:1.4}
+  .step .ms{font-family:"IBM Plex Mono",monospace;font-weight:700;font-size:.8rem;margin-top:8px;color:var(--violet)}
+  .step.done{opacity:1;border-color:color-mix(in srgb,var(--teal) 55%,var(--line))}
+  .step.done .sn{color:var(--teal)}
+  .step.skipped{opacity:.75;border-style:dashed}
+  .step.skipped .ms{color:var(--muted)}
+  /* retrieval + answer */
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start;margin-top:18px}
+  .panel-pad{padding:22px}
+  .panel-pad h3{margin:0 0 4px;font-size:1.05rem}
+  .panel-pad .hint{color:var(--muted);font-size:.85rem;margin:0 0 16px}
+  .chunk{border:1px solid var(--line);border-radius:13px;padding:13px 15px;margin-bottom:10px;background:var(--panel2)}
+  .chunk:last-child{margin-bottom:0}
+  .chunk-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+  .chunk-head .ct{font-weight:750;font-size:.9rem}
+  .chunk-head .cs{font-family:"IBM Plex Mono",monospace;font-size:.72rem;font-weight:700;color:var(--violet);flex:none}
+  .chunk p{margin:5px 0 0;font-size:.85rem;color:var(--muted)}
+  .chunk .meta{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
+  .tagchip{font-family:"IBM Plex Mono",monospace;font-size:.62rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;
+    padding:3px 8px;border-radius:999px;background:var(--blue-soft);color:var(--blue)}
+  .tagchip.kept{background:var(--teal-soft);color:var(--teal)}
+  .tagchip.dropped{background:var(--red-soft);color:var(--red);text-decoration:line-through}
+  .answer-box{background:linear-gradient(160deg,var(--console2),var(--console));color:var(--console-ink);border-radius:14px;padding:17px 18px;border:1px solid #26395c}
+  .answer-box .al{font-family:"IBM Plex Mono",monospace;font-size:.64rem;letter-spacing:.12em;text-transform:uppercase;color:var(--console-muted);margin-bottom:8px}
+  .answer-box p{margin:0;font-size:.98rem;line-height:1.6}
+  .ragas-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:14px}
+  .ragas{background:var(--panel2);border:1px solid var(--line);border-radius:13px;padding:12px;text-align:center}
+  .ragas .rv{font-family:"IBM Plex Mono",monospace;font-size:1.3rem;font-weight:700}
+  .ragas .rl{font-size:.66rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-top:3px;line-height:1.35}
+  /* speculative */
+  .spec-card{padding:22px;margin-top:18px}
+  .spec-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;align-items:start}
+  .spec-head h3{margin:0 0 4px;font-size:1.08rem}
+  .spec-head .hint{color:var(--muted);font-size:.87rem;margin:0;max-width:44em}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:.76rem;color:var(--muted);margin:16px 0 12px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:14px;height:14px;border-radius:4px;flex:none}
+  .sw.acc{background:var(--teal-soft);border:1.5px solid var(--teal)}
+  .sw.rej{background:var(--red-soft);border:1.5px solid var(--red)}
+  .sw.res{background:var(--amber-soft);border:1.5px solid var(--amber)}
+  .sw.draft{background:var(--violet-soft);border:1.5px dashed var(--violet)}
+  .token-stream{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:16px;min-height:118px;
+    display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
+  .tok{font-family:"IBM Plex Mono",monospace;font-size:.8rem;font-weight:600;padding:5px 9px;border-radius:8px;border:1.5px solid var(--line2);
+    background:var(--panel);animation:pop .25s ease both}
+  .tok.draft{border-style:dashed;border-color:var(--violet);background:var(--violet-soft);color:var(--violet)}
+  .tok.accepted{border-color:var(--teal);background:var(--teal-soft);color:var(--teal)}
+  .tok.rejected{border-color:var(--red);background:var(--red-soft);color:var(--red);text-decoration:line-through;opacity:.75}
+  .tok.resampled{border-color:var(--amber);background:var(--amber-soft);color:var(--amber)}
+  @keyframes pop{from{opacity:0;transform:translateY(4px) scale(.94)}to{opacity:1;transform:none}}
+  .round-sep{flex-basis:100%;height:0;border-top:1px dashed var(--line2);margin:5px 0;position:relative}
+  .round-sep span{position:absolute;right:0;top:-9px;background:var(--panel2);padding-left:8px;font-family:"IBM Plex Mono",monospace;font-size:.62rem;color:var(--muted);letter-spacing:.06em}
+  .spec-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:14px}
+  .sstat{background:var(--panel2);border:1px solid var(--line);border-radius:13px;padding:12px 13px}
+  .sstat .v{font-family:"IBM Plex Mono",monospace;font-size:1.25rem;font-weight:700}
+  .sstat .l{font-size:.66rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-top:3px;line-height:1.35}
+  .spec-note{font-size:.82rem;color:var(--muted);margin:14px 0 0}
+  /* cost bars */
+  .cost-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px;align-items:start}
+  .cmp{margin-bottom:20px}.cmp:last-child{margin-bottom:0}
+  .cmp .cmp-title{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}
+  .cmp .cmp-title h4{margin:0;font-size:.95rem}
+  .cmp .saving{font-family:"IBM Plex Mono",monospace;font-weight:700;color:var(--teal);font-size:.88rem;white-space:nowrap}
+  .cmp-row{display:grid;grid-template-columns:118px 1fr 96px;gap:12px;align-items:center;margin-bottom:8px;font-size:.8rem}
+  .cmp-row .who{font-weight:650;color:var(--muted)}
+  .cmp-row .who.opt{color:var(--ink)}
+  .track{height:20px;border-radius:7px;background:var(--bg2);border:1px solid var(--line);overflow:hidden}
+  .track i{display:block;height:100%;border-radius:6px;transition:width .8s cubic-bezier(.2,.8,.2,1)}
+  .track i.base{background:repeating-linear-gradient(45deg,#8b9bb4 0 8px,#7a8ba6 8px 16px)}
+  .track i.opt{background:linear-gradient(90deg,var(--violet),var(--teal))}
+  .cmp-row .amt{font-family:"IBM Plex Mono",monospace;font-weight:700;text-align:right;font-size:.84rem}
+  .cost-foot{font-size:.78rem;color:var(--muted);margin-top:14px;border-top:1px dashed var(--line2);padding-top:12px}
+  /* benchmark */
+  .bench-toggle{display:inline-flex;background:var(--panel);border:1px solid var(--line2);border-radius:13px;padding:4px;gap:4px}
+  .bench-toggle button{appearance:none;border:0;cursor:pointer;font:inherit;font-weight:700;font-size:.88rem;padding:9px 18px;min-height:42px;border-radius:10px;background:transparent;color:var(--muted)}
+  .bench-toggle button.active{background:linear-gradient(120deg,var(--violet),#3b5bdb);color:#fff}
+  .metric-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+  .mcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:19px}
+  .mcard .ml{font-family:"IBM Plex Mono",monospace;font-size:.66rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  .mcard .mv{font-family:"IBM Plex Mono",monospace;font-size:2rem;font-weight:700;line-height:1.1;margin:8px 0 2px}
+  .mcard .mv small{font-size:.95rem;color:var(--muted)}
+  .mcard .md{font-size:.8rem;color:var(--muted)}
+  .mcard .md b{color:var(--teal)}
+  .mcard .mini{height:7px;border-radius:99px;background:var(--bg2);margin-top:13px;overflow:hidden}
+  .mcard .mini i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--violet),var(--teal));transition:width .7s ease}
+  .table-card{overflow:hidden}
+  .table-head{padding:18px 22px 6px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:baseline}
+  .table-head h3{margin:0;font-size:1.05rem}
+  .table-head span{font-size:.78rem;color:var(--muted)}
+  .btable{width:100%;border-collapse:collapse;font-size:.9rem}
+  .btable th,.btable td{padding:13px 22px;text-align:right;border-top:1px solid var(--line)}
+  .btable th:first-child,.btable td:first-child{text-align:left}
+  .btable thead th{font-family:"IBM Plex Mono",monospace;font-size:.66rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border-top:0}
+  .btable td{font-family:"IBM Plex Mono",monospace;font-weight:600}
+  .btable td.metric{font-family:"Archivo",sans-serif;font-weight:700}
+  .btable td.metric small{display:block;font-weight:500;color:var(--muted);font-size:.74rem}
+  .btable td.delta{color:var(--teal);font-weight:700}
+  .btable tbody tr:hover{background:var(--panel2)}
+  .route-mix{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px;align-items:start}
+  .flush-list{margin:0 -22px -6px}
+  .lab>*,.two>*,.cost-grid>*,.route-mix>*,.arch>*,.hero>*{min-width:0}
+  .mix-bar{display:flex;height:34px;border-radius:11px;overflow:hidden;border:1px solid var(--line);margin:14px 0 12px}
+  .mix-bar i{display:block;height:100%;transition:width .7s ease}
+  .mix-legend{display:flex;flex-direction:column;gap:8px;font-size:.85rem}
+  .mix-legend .row{display:flex;align-items:center;gap:9px}
+  .mix-legend .row b{margin-left:auto;font-family:"IBM Plex Mono",monospace}
+  /* architecture */
+  .arch{display:grid;grid-template-columns:1.05fr .95fr;gap:18px;align-items:start}
+  .arch-list{display:flex;flex-direction:column}
+  .arch-item{display:grid;grid-template-columns:44px 1fr;gap:15px;padding:16px 22px;border-top:1px solid var(--line)}
+  .arch-item:first-child{border-top:0}
+  .arch-item .n{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-family:"IBM Plex Mono",monospace;font-weight:700;font-size:.85rem}
+  .arch-item h4{margin:2px 0 3px;font-size:.97rem}
+  .arch-item p{margin:0;font-size:.86rem;color:var(--muted)}
+  .arch-item p code{font-family:"IBM Plex Mono",monospace;font-size:.78rem;background:var(--panel2);border:1px solid var(--line);padding:1px 6px;border-radius:6px;color:var(--violet)}
+  pre.code{margin:0;background:linear-gradient(165deg,var(--console2),var(--console));color:#d7e3f5;border-radius:var(--radius);
+    padding:22px;font-family:"IBM Plex Mono",monospace;font-size:.8rem;line-height:1.65;white-space:pre-wrap;overflow-wrap:break-word;border:1px solid #26395c;box-shadow:var(--shadow)}
+  pre.code .kw{color:#b7a6ff}pre.code .st{color:#7fe3c8}pre.code .cm{color:#7288a8}pre.code .fn{color:#8fc2ff}pre.code .num{color:#f5b15c}
+  .disclaimer{margin-top:44px;border:1.5px dashed color-mix(in srgb,var(--amber) 55%,var(--line));background:var(--amber-soft);
+    border-radius:var(--radius);padding:20px 22px;display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start}
+  .disclaimer .ic{width:40px;height:40px;border-radius:12px;background:var(--panel);display:grid;place-items:center;font-size:1.15rem}
+  .disclaimer h3{margin:0 0 5px;font-size:1rem;color:var(--amber)}
+  .disclaimer p{margin:0;font-size:.88rem;color:var(--ink);opacity:.85}
+  footer{margin-top:34px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;color:var(--muted);font-size:.8rem}
+  /* responsive */
+  @media (max-width:960px){
+    .hero{grid-template-columns:1fr;padding-top:36px}
+    .lab,.two,.cost-grid,.route-mix,.arch{grid-template-columns:1fr}
+    .steps{grid-template-columns:repeat(2,1fr)}
+    .metric-cards{grid-template-columns:repeat(2,1fr)}
+    .spec-stats{grid-template-columns:repeat(3,1fr)}
+  }
+  @media (max-width:600px){
+    .wrap{padding:0 14px 56px}
+    .sliders{grid-template-columns:1fr}
+    .feat{grid-template-columns:112px 1fr 40px;gap:9px}
+    .steps{grid-template-columns:1fr}
+    .metric-cards{grid-template-columns:1fr 1fr;gap:10px}
+    .mcard{padding:15px}.mcard .mv{font-size:1.55rem}
+    .spec-stats{grid-template-columns:1fr 1fr}
+    .ragas-row{grid-template-columns:1fr 1fr 1fr;gap:8px}
+    .ragas .rv{font-size:1.05rem}
+    .cmp-row{grid-template-columns:86px 1fr 82px;gap:8px;font-size:.74rem}
+    .btable th,.btable td{padding:11px 12px;font-size:.8rem}
+    .btable td.metric small{display:none}
+    .routes3{grid-template-columns:1fr}
+    .console-foot{grid-template-columns:1fr 1fr 1fr}
+    .disclaimer{grid-template-columns:1fr}
+    .lab-card,.panel-pad,.spec-card{padding:17px}
+    .flush-list{margin:0 -17px -6px}
+    .flush-list .arch-item{padding-left:17px;padding-right:17px}
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  }
+</style>
+</head>
+<body>
+
+<div class="strip">
+  <div class="strip-in">
+    <div class="brand"><span class="dot"></span> RAG Scheduling Research</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <span class="pill"><span class="live"></span> Interactive demo</span>
+      <span class="pill warn" id="backendStatus">SIMULATED — backend start karo: cd backend &amp;&amp; uvicorn main:app --port 8005</span>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- ================= HERO ================= -->
+  <header class="hero">
+    <div>
+      <div class="kicker">Research Project · LLM Systems</div>
+      <h1>Adaptive Speculative Decoding &amp; <span class="grad">Cost-Aware RAG Scheduling</span></h1>
+      <p class="lede">Not every query deserves the full pipeline. This scheduler scores query complexity first, then routes each request to the <strong>cheapest path that can still answer it well</strong> — semantic cache, BM25, or dense retrieval with a BGE reranker — and decodes with a draft model verified by the target model in <strong>vLLM</strong>.</p>
+      <div class="stack-chips">
+        <span class="chip"><b>Python</b> · scheduler</span>
+        <span class="chip"><b>PyTorch</b> · draft model</span>
+        <span class="chip"><b>vLLM</b> · serving</span>
+        <span class="chip"><b>BGE</b> · reranker</span>
+        <span class="chip"><b>BM25</b> + dense vectors</span>
+        <span class="chip"><b>RAGAS</b> · evaluation</span>
+      </div>
+      <div class="hero-cta">
+        <a class="btn primary" href="#lab">▶&nbsp; Run the live demo</a>
+        <a class="btn ghost" href="#benchmark">Benchmark results</a>
+      </div>
+      <p class="hero-note" style="margin-top:14px">Benchmarked on HotpotQA / MuSiQue-style multi-hop queries. All numbers on this page are <strong>simulated demo figures</strong> computed in your browser — no model is actually called.</p>
+    </div>
+
+    <div class="console" aria-label="Scheduler pipeline diagram">
+      <div class="console-head"><span class="t">scheduler.pipeline</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="pipe">
+        <div class="node">
+          <div class="ic" style="background:#1d2c4a;color:#8fc2ff">Q</div>
+          <div><h4>Incoming query</h4><p>Tokenised, entities &amp; relational cues extracted</p></div>
+          <span class="tag" style="background:#1d2c4a;color:#8fc2ff">~2 ms</span>
+        </div>
+        <div class="connector"></div>
+        <div class="node">
+          <div class="ic" style="background:#2b2154;color:#b7a6ff">ƒ</div>
+          <div><h4>Complexity scorer</h4><p>Hop cues · entity count · ambiguity · length → score ∈ [0, 1]</p></div>
+          <span class="tag" style="background:#2b2154;color:#b7a6ff">CPU</span>
+        </div>
+        <div class="connector"></div>
+        <div class="routes3">
+          <div class="route-mini"><div class="rt" style="color:#3fd3bd">① SEMANTIC CACHE</div><p>Near-duplicate of a past query → replay answer</p></div>
+          <div class="route-mini"><div class="rt" style="color:#f5b15c">② BM25 ONLY</div><p>Simple keyword lookup, no reranker, small context</p></div>
+          <div class="route-mini"><div class="rt" style="color:#b7a6ff">③ DENSE + BGE</div><p>Multi-hop reasoning → vector search + rerank top-k</p></div>
+        </div>
+        <div class="connector"></div>
+        <div class="node">
+          <div class="ic" style="background:#0c2f2c;color:#3fd3bd">γ</div>
+          <div><h4>Speculative decoding in vLLM</h4><p>Draft model proposes γ tokens · target verifies in one pass</p></div>
+          <span class="tag" style="background:#0c2f2c;color:#3fd3bd">1.8×</span>
+        </div>
+      </div>
+      <div class="console-foot">
+        <div class="cf"><div class="v" style="color:#3fd3bd">−42%</div><div class="l">Tokens / query*</div></div>
+        <div class="cf"><div class="v" style="color:#8fc2ff">1.46s</div><div class="l">p95 latency*</div></div>
+        <div class="cf"><div class="v" style="color:#b7a6ff">0.89</div><div class="l">Faithfulness*</div></div>
+      </div>
+      <p style="margin:12px 0 0;font-size:.68rem;color:var(--console-muted)">* Simulated demo numbers, HotpotQA-style split. See benchmark section.</p>
+    </div>
+  </header>
+
+  <!-- ================= LAB ================= -->
+  <section id="lab">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">01 · Interactive Lab</div>
+        <h2>Route a query, watch the scheduler decide</h2>
+      </div>
+      <p class="sub">Pick a benchmark-style query or type your own. Complexity, routing and speculative decoding come from the FastAPI backend when it is running (see badge above); otherwise the same flow is simulated in JavaScript as a fallback.</p>
+    </div>
+
+    <div class="lab">
+      <div class="card lab-card">
+        <h3>Query</h3>
+        <p class="hint">Presets mirror the three routing paths. Editing the text switches to a custom query.</p>
+        <div class="presets" id="presets"></div>
+        <label class="fld" for="query">Your query</label>
+        <textarea id="query" rows="3" spellcheck="false"></textarea>
+
+        <div class="sliders">
+          <div class="slider-box">
+            <div class="lab-row"><span class="name">Draft length γ</span><span class="val" id="gammaVal">5</span></div>
+            <input type="range" id="gamma" min="2" max="8" step="1" value="5" aria-label="Draft length gamma">
+            <div class="desc">Tokens the draft model proposes per verification round.</div>
+          </div>
+          <div class="slider-box">
+            <div class="lab-row"><span class="name">Cache threshold</span><span class="val" id="cacheVal">0.82</span></div>
+            <input type="range" id="cacheTh" min="0.60" max="0.98" step="0.01" value="0.82" aria-label="Semantic cache similarity threshold">
+            <div class="desc">Min. embedding similarity for a semantic-cache hit.</div>
+          </div>
+          <div class="slider-box">
+            <div class="lab-row"><span class="name">Rerank top-k</span><span class="val" id="topkVal">3</span></div>
+            <input type="range" id="topk" min="1" max="6" step="1" value="3" aria-label="Chunks kept after reranking">
+            <div class="desc">Chunks kept after BGE reranking (dense path).</div>
+          </div>
+        </div>
+
+        <div class="run-row">
+          <button class="btn primary" id="runBtn" type="button">▶&nbsp; Run scheduler</button>
+          <span class="note">Live backend if running on localhost:8005, else simulated in the browser.</span>
+        </div>
+      </div>
+
+      <div class="card lab-card" aria-live="polite">
+        <h3>Complexity score &amp; routing decision</h3>
+        <p class="hint">Feature-weighted score, computed from the query text as you type.</p>
+        <div class="score-top">
+          <div class="gauge">
+            <svg width="128" height="128" viewBox="0 0 128 128">
+              <circle cx="64" cy="64" r="54" fill="none" stroke="var(--bg2)" stroke-width="12"/>
+              <circle id="gaugeArc" cx="64" cy="64" r="54" fill="none" stroke="url(#ggrad)" stroke-width="12"
+                      stroke-linecap="round" stroke-dasharray="339.3" stroke-dashoffset="339.3"
+                      style="transition:stroke-dashoffset .7s cubic-bezier(.2,.8,.2,1)"/>
+              <defs><linearGradient id="ggrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#5b3df0"/><stop offset="100%" stop-color="#0b9a86"/>
+              </linearGradient></defs>
+            </svg>
+            <div class="center"><div class="num" id="scoreNum">0.00</div><div class="cap">complexity</div></div>
+          </div>
+          <div class="route-verdict">
+            <span class="route-badge dense" id="routeBadge">③ Dense + reranker</span>
+            <h3 id="routeTitle">Full retrieval path</h3>
+            <p id="routeWhy"></p>
+            <p class="mono" id="cacheSimLine" style="margin-top:10px;font-size:.78rem;color:var(--muted)"></p>
+          </div>
+        </div>
+        <div class="features" id="features"></div>
+        <div class="thresholds">
+          <div class="th cache" id="thCache"><b>① CACHE</b>similarity ≥ <span id="thCacheVal">0.82</span> → replay stored answer, 0 LLM tokens</div>
+          <div class="th bm25" id="thBm25"><b>② BM25</b>complexity &lt; 0.38 → keyword search, no reranker</div>
+          <div class="th dense" id="thDense"><b>③ DENSE + BGE</b>complexity ≥ 0.38 → vector search + rerank</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="steps" id="steps"></div>
+
+    <div class="two">
+      <div class="card panel-pad">
+        <h3 id="retrievalTitle">Retrieved context</h3>
+        <p class="hint" id="retrievalHint"></p>
+        <div id="chunks"></div>
+      </div>
+      <div class="card panel-pad">
+        <h3>Generated answer</h3>
+        <p class="hint">Simulated output for this route, scored RAGAS-style.</p>
+        <div class="answer-box">
+          <div class="al" id="answerLabel">vLLM · target model · speculative decoding</div>
+          <p id="answerText"></p>
+        </div>
+        <div class="ragas-row">
+          <div class="ragas"><div class="rv" id="ragFaith" style="color:var(--teal)">—</div><div class="rl">Faithfulness</div></div>
+          <div class="ragas"><div class="rv" id="ragCtx" style="color:var(--violet)">—</div><div class="rl">Context precision</div></div>
+          <div class="ragas"><div class="rv" id="ragRel" style="color:var(--blue)">—</div><div class="rl">Answer relevancy</div></div>
+        </div>
+        <p class="spec-note">Per-query RAGAS-style estimates from the simulated route — aggregate benchmark scores are below.</p>
+      </div>
+    </div>
+
+    <!-- speculative decoding -->
+    <div class="card spec-card">
+      <div class="spec-head">
+        <div>
+          <h3>Speculative decoding — draft proposes, target verifies</h3>
+          <p class="hint">A small draft model (PyTorch) proposes <span class="mono">γ</span> tokens at a time. The target model in vLLM scores all of them in <em>one</em> forward pass: the longest correct prefix is accepted, the first wrong token is resampled, and the rest are discarded. Same output distribution as the target model — just fewer sequential steps.</p>
+        </div>
+        <button class="btn ghost" id="replayBtn" type="button">↻ Replay tokens</button>
+      </div>
+      <div class="legend">
+        <span><i class="sw draft"></i> Draft proposal</span>
+        <span><i class="sw acc"></i> Accepted by target</span>
+        <span><i class="sw rej"></i> Rejected</span>
+        <span><i class="sw res"></i> Resampled by target</span>
+      </div>
+      <div class="token-stream" id="tokenStream" aria-label="Token acceptance visualisation"></div>
+      <div class="spec-stats">
+        <div class="sstat"><div class="v" id="stRounds">—</div><div class="l">Verification rounds</div></div>
+        <div class="sstat"><div class="v" id="stAccepted" style="color:var(--teal)">—</div><div class="l">Draft tokens accepted</div></div>
+        <div class="sstat"><div class="v" id="stRejected" style="color:var(--red)">—</div><div class="l">Draft tokens discarded</div></div>
+        <div class="sstat"><div class="v" id="stAcceptRate">—</div><div class="l">Acceptance rate α</div></div>
+        <div class="sstat"><div class="v" id="stSpeedup" style="color:var(--violet)">—</div><div class="l">Decode speedup vs. autoregressive</div></div>
+      </div>
+      <p class="spec-note" id="specNote"></p>
+    </div>
+
+    <!-- cost comparison -->
+    <div class="cost-grid">
+      <div class="card panel-pad">
+        <h3>Latency — baseline vs. scheduled</h3>
+        <p class="hint">Baseline always runs dense retrieval + reranker + plain autoregressive decoding.</p>
+        <div class="cmp">
+          <div class="cmp-title"><h4>End-to-end latency</h4><span class="saving" id="latSaving"></span></div>
+          <div class="cmp-row"><span class="who">Baseline</span><div class="track"><i class="base" id="latBaseBar"></i></div><span class="amt" id="latBase"></span></div>
+          <div class="cmp-row"><span class="who opt">Scheduled</span><div class="track"><i class="opt" id="latOptBar"></i></div><span class="amt" id="latOpt"></span></div>
+        </div>
+        <div class="cmp">
+          <div class="cmp-title"><h4>Time to first token</h4><span class="saving" id="ttftSaving"></span></div>
+          <div class="cmp-row"><span class="who">Baseline</span><div class="track"><i class="base" id="ttftBaseBar"></i></div><span class="amt" id="ttftBase"></span></div>
+          <div class="cmp-row"><span class="who opt">Scheduled</span><div class="track"><i class="opt" id="ttftOptBar"></i></div><span class="amt" id="ttftOpt"></span></div>
+        </div>
+        <p class="cost-foot" id="latBreakdown"></p>
+      </div>
+      <div class="card panel-pad">
+        <h3>Token cost — baseline vs. scheduled</h3>
+        <p class="hint">Context tokens are where routing saves money: cache = 0, BM25 = small, reranked top-k ≪ naive top-10 stuffing.</p>
+        <div class="cmp">
+          <div class="cmp-title"><h4>Total tokens (context + output)</h4><span class="saving" id="tokSaving"></span></div>
+          <div class="cmp-row"><span class="who">Baseline</span><div class="track"><i class="base" id="tokBaseBar"></i></div><span class="amt" id="tokBase"></span></div>
+          <div class="cmp-row"><span class="who opt">Scheduled</span><div class="track"><i class="opt" id="tokOptBar"></i></div><span class="amt" id="tokOpt"></span></div>
+        </div>
+        <div class="cmp">
+          <div class="cmp-title"><h4>Estimated cost / query</h4><span class="saving" id="costSaving"></span></div>
+          <div class="cmp-row"><span class="who">Baseline</span><div class="track"><i class="base" id="costBaseBar"></i></div><span class="amt" id="costBase"></span></div>
+          <div class="cmp-row"><span class="who opt">Scheduled</span><div class="track"><i class="opt" id="costOptBar"></i></div><span class="amt" id="costOpt"></span></div>
+        </div>
+        <p class="cost-foot">Blended simulated rate: $0.60 / 1M input tokens, $1.80 / 1M output tokens. At 1M queries/day the routing saving compounds to roughly <strong id="monthlySaving">—</strong>/month in this model.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= BENCHMARK ================= -->
+  <section id="benchmark">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">02 · Benchmark</div>
+        <h2>HotpotQA &amp; MuSiQue-style evaluation</h2>
+      </div>
+      <div class="bench-toggle" role="tablist" aria-label="Benchmark dataset">
+        <button type="button" id="tabHotpot" class="active">HotpotQA-style</button>
+        <button type="button" id="tabMusique">MuSiQue-style</button>
+      </div>
+    </div>
+    <p style="color:var(--muted);max-width:52em;margin:-6px 0 20px;font-size:.94rem" id="benchIntro"></p>
+
+    <div class="metric-cards">
+      <div class="mcard">
+        <div class="ml">RAGAS Faithfulness</div>
+        <div class="mv" id="mFaith">0.89</div>
+        <div class="md" id="mFaithD"></div>
+        <div class="mini"><i id="mFaithBar"></i></div>
+      </div>
+      <div class="mcard">
+        <div class="ml">Context Precision</div>
+        <div class="mv" id="mCtx">0.82</div>
+        <div class="md" id="mCtxD"></div>
+        <div class="mini"><i id="mCtxBar"></i></div>
+      </div>
+      <div class="mcard">
+        <div class="ml">p95 Latency</div>
+        <div class="mv" id="mP95">1.46<small>s</small></div>
+        <div class="md" id="mP95D"></div>
+        <div class="mini"><i id="mP95Bar"></i></div>
+      </div>
+      <div class="mcard">
+        <div class="ml">Token Reduction</div>
+        <div class="mv" id="mTok">−42<small>%</small></div>
+        <div class="md" id="mTokD"></div>
+        <div class="mini"><i id="mTokBar"></i></div>
+      </div>
+    </div>
+
+    <div class="card table-card">
+      <div class="table-head">
+        <h3 id="tableTitle">Baseline vs. adaptive scheduler</h3>
+        <span class="pill warn">Simulated demo numbers — illustrative, not measured results</span>
+      </div>
+      <table class="btable">
+        <thead><tr><th>Metric</th><th>Baseline RAG</th><th>Adaptive scheduler</th><th>Δ</th></tr></thead>
+        <tbody id="benchBody"></tbody>
+      </table>
+    </div>
+
+    <div class="route-mix">
+      <div class="card panel-pad">
+        <h3>Where queries actually went</h3>
+        <p class="hint">Route distribution across the simulated query mix — most traffic never needs the expensive path.</p>
+        <div class="mix-bar">
+          <i id="mixCache" style="background:var(--teal)"></i>
+          <i id="mixBm25" style="background:#e8930c"></i>
+          <i id="mixDense" style="background:var(--violet)"></i>
+        </div>
+        <div class="mix-legend">
+          <div class="row"><i class="sw" style="background:var(--teal)"></i> Semantic cache hit <b id="mixCacheV"></b></div>
+          <div class="row"><i class="sw" style="background:#e8930c"></i> BM25 only <b id="mixBm25V"></b></div>
+          <div class="row"><i class="sw" style="background:var(--violet)"></i> Dense + BGE reranker <b id="mixDenseV"></b></div>
+        </div>
+        <p class="spec-note" id="mixNote"></p>
+      </div>
+      <div class="card panel-pad">
+        <h3>Why quality goes <em>up</em>, not down</h3>
+        <p class="hint" style="margin-bottom:10px">Cheaper ≠ worse here, for three reasons:</p>
+        <div class="arch-list flush-list">
+          <div class="arch-item" style="padding:13px 22px">
+            <div class="n" style="background:var(--violet-soft);color:var(--violet)">1</div>
+            <div><h4>Reranked top-k beats stuffed top-10</h4><p>Fewer, better chunks raise context precision — the model stops drowning in near-miss passages.</p></div>
+          </div>
+          <div class="arch-item" style="padding:13px 22px">
+            <div class="n" style="background:var(--teal-soft);color:var(--teal)">2</div>
+            <div><h4>Speculative decoding is lossless</h4><p>Rejection sampling keeps the target model's exact output distribution. Speed changes, answers don't.</p></div>
+          </div>
+          <div class="arch-item" style="padding:13px 22px">
+            <div class="n" style="background:var(--amber-soft);color:var(--amber)">3</div>
+            <div><h4>Cache replays verified answers</h4><p>Only answers that passed faithfulness checks enter the semantic cache, so hits inherit that quality.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ARCHITECTURE ================= -->
+  <section id="architecture">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">03 · System Design</div>
+        <h2>How the real system is built</h2>
+      </div>
+      <p class="sub">The production design this demo simulates — Python scheduler in front of vLLM, evaluated with RAGAS.</p>
+    </div>
+    <div class="arch">
+      <div class="card">
+        <div class="arch-list">
+          <div class="arch-item">
+            <div class="n" style="background:var(--blue-soft);color:var(--blue)">ƒ</div>
+            <div><h4>Complexity scorer</h4><p>Lightweight classifier over hand-crafted features (entity count, relational/hop cues, ambiguity) — or a distilled BERT head. Runs on CPU in ~2 ms, before any GPU work is scheduled.</p></div>
+          </div>
+          <div class="arch-item">
+            <div class="n" style="background:var(--teal-soft);color:var(--teal)">①</div>
+            <div><h4>Semantic cache</h4><p>Query embeddings in a vector index; cosine similarity ≥ threshold replays the stored, faithfulness-verified answer. Zero LLM tokens, ~40 ms end-to-end.</p></div>
+          </div>
+          <div class="arch-item">
+            <div class="n" style="background:var(--amber-soft);color:var(--amber)">②</div>
+            <div><h4>BM25 sparse retrieval</h4><p>Keyword search for simple factual lookups. No embedding call, no reranker, small context window — the cheapest generation path.</p></div>
+          </div>
+          <div class="arch-item">
+            <div class="n" style="background:var(--violet-soft);color:var(--violet)">③</div>
+            <div><h4>Dense retrieval + BGE reranker</h4><p>Vector search retrieves ~50 candidates; <code>bge-reranker</code> cross-encoder rescoring keeps only the top-k that actually support the answer.</p></div>
+          </div>
+          <div class="arch-item">
+            <div class="n" style="background:var(--teal-soft);color:var(--teal)">γ</div>
+            <div><h4>Speculative decoding in vLLM</h4><p>A small PyTorch draft model proposes γ tokens; vLLM's target model verifies them in one pass with rejection sampling. γ adapts to the running acceptance rate α.</p></div>
+          </div>
+          <div class="arch-item">
+            <div class="n" style="background:var(--blue-soft);color:var(--blue)">✓</div>
+            <div><h4>RAGAS evaluation loop</h4><p>Faithfulness, context precision and answer relevancy scored offline on HotpotQA/MuSiQue-style sets; thresholds retuned when quality drifts.</p></div>
+          </div>
+        </div>
+      </div>
+      <pre class="code" aria-label="Scheduler pseudocode"><span class="cm"># scheduler.py — cost-aware routing (simplified)</span>
+<span class="kw">async def</span> <span class="fn">answer</span>(query: str) -&gt; Response:
+    emb   = embed(query)
+    hit   = <span class="kw">await</span> semantic_cache.<span class="fn">lookup</span>(emb)
+    <span class="kw">if</span> hit <span class="kw">and</span> hit.similarity &gt;= <span class="num">0.82</span>:
+        <span class="kw">return</span> hit.response          <span class="cm"># 0 LLM tokens</span>
+
+    score = complexity_scorer(query)   <span class="cm"># ∈ [0, 1], CPU</span>
+
+    <span class="kw">if</span> score &lt; <span class="num">0.38</span>:
+        ctx = bm25.<span class="fn">search</span>(query, k=<span class="num">4</span>)
+    <span class="kw">else</span>:
+        cands = vector_db.<span class="fn">search</span>(emb, k=<span class="num">50</span>)
+        ctx   = bge_reranker.<span class="fn">rerank</span>(query, cands, top_k=<span class="num">3</span>)
+
+    <span class="kw">return await</span> vllm.<span class="fn">generate</span>(
+        prompt=<span class="fn">build_prompt</span>(query, ctx),
+        speculative_model=<span class="st">"draft-1b"</span>,
+        num_speculative_tokens=<span class="fn">adaptive_gamma</span>(alpha),
+    )
+
+<span class="cm"># offline: ragas.evaluate(dataset, metrics=[
+#   faithfulness, context_precision, answer_relevancy])</span></pre>
+    </div>
+  </section>
+
+  <div class="disclaimer">
+    <div class="ic">⚠</div>
+    <div>
+      <h3>Demo — live FastAPI backend when running, simulated fallback otherwise</h3>
+      <p>When the badge above says <strong>LIVE BACKEND</strong>, complexity scoring, routing, speculative-decoding simulation and the benchmark table come from the local FastAPI backend (<span class="mono">backend/main.py</span>, port 8005); when it says SIMULATED, the same flow runs in JavaScript as a fallback. Either way there is <strong>no API key and no real model</strong> behind it, and <strong>benchmark numbers are demo figures</strong>, not measured results. The architecture described (Python · PyTorch · vLLM · BGE reranker · RAGAS) is the real design the demo models.</p>
+    </div>
+  </div>
+
+  <footer>
+    <span>Adaptive Speculative Decoding &amp; Cost-Aware RAG Scheduling — research project demo</span>
+    <span class="mono">Python · PyTorch · vLLM · RAGAS</span>
+  </footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------------- live backend wiring (simulated fallback) ---------------- */
+  const API_BASE = "http://localhost:8005";
+  var backendLive = false, liveBenchmarks = null, benchLoading = false, runSeq = 0;
+
+  function setBackendStatus(live){
+    backendLive = live;
+    var badge = $("backendStatus");
+    if (!badge) return;
+    badge.className = "pill " + (live ? "live-ok" : "warn");
+    badge.textContent = live ? "● LIVE BACKEND"
+      : "SIMULATED — backend start karo: cd backend && uvicorn main:app --port 8005";
+  }
+
+  async function fetchJson(path, options){
+    var ctrl = new AbortController();
+    var timer = setTimeout(function(){ ctrl.abort(); }, 2500);
+    try {
+      var res = await fetch(API_BASE + path, Object.assign({}, options || {}, {signal: ctrl.signal}));
+      if (!res.ok) throw new Error(path + " -> HTTP " + res.status);
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  }
+
+  /* Patch a simulated result object with real /api/route numbers, then
+     the existing render() draws them into the same UI. */
+  function applyLiveRoute(r, d){
+    var map = {semantic_cache:"cache", bm25:"bm25", dense_reranker:"dense"};
+    r.route = map[d.route] || r.route;
+    r.liveRoute = d.route;
+    r.liveReason = d.reason;
+    r.liveSaving = d.token_saving_percent;
+    r.scored.score = d.complexity_score;
+    r.optLat = d.estimated_latency_ms;
+    r.optTtft = Math.min(r.optTtft, d.estimated_latency_ms);
+    r.baseTok = d.baseline_tokens;
+    r.optTok = d.estimated_tokens;
+    r.baseCost = d.baseline_tokens / 1000000 * 0.60;
+    r.optCost = d.estimated_tokens / 1000000 * 0.60;
+    r.breakdown = "Live backend POST /api/route: " + d.reason + " Estimated " +
+      d.estimated_latency_ms + " ms, " + d.estimated_tokens + " tokens vs baseline " +
+      d.baseline_tokens + " tokens (" + d.token_saving_percent + "% token saving).";
+  }
+
+  /* Patch with real /api/speculative token acceptance. Backend tokens are
+     {token_index, accepted}; group them into gamma-sized rounds over the
+     answer words so playTokens() can colour each token accepted/rejected. */
+  function applyLiveSpec(r, d){
+    r.liveSpec = d;
+    r.accepted = d.accepted_tokens;
+    r.rejected = d.draft_tokens - d.accepted_tokens;
+    r.alpha = d.acceptance_rate_actual;
+    r.decodeSpeedup = d.speedup_estimate;
+    var wordsArr = r.answer.split(/\s+/).filter(Boolean);
+    r.rounds = [];
+    for (var i = 0; i < d.tokens.length; i += r.gamma){
+      var chunk = d.tokens.slice(i, i + r.gamma);
+      r.rounds.push({
+        draft: chunk.map(function(t, j){ return wordsArr[i + j] || ("tok" + t.token_index); }),
+        accepted: chunk.filter(function(t){ return t.accepted; }).length,
+        resampled: null,
+        flags: chunk.map(function(t){ return t.accepted; })
+      });
+    }
+  }
+
+  /* Benchmark cards + table from GET /api/benchmarks (demo numbers). */
+  function renderLiveBenchmarks(d){
+    liveBenchmarks = d;
+    var by = {};
+    d.benchmarks.forEach(function(m){ by[m.metric] = m; });
+    function setCard(valId, deltaId, barId, m, fmt, barPct){
+      if (!m) return;
+      $(valId).innerHTML = fmt(m.optimized);
+      $(deltaId).innerHTML = "vs. <b>" + fmt(m.baseline) + "</b> baseline (" + m.improvement + ")";
+      $(barId).style.width = Math.max(2, Math.min(100, barPct)) + "%";
+    }
+    setCard("mFaith","mFaithD","mFaithBar", by.faithfulness,
+      function(v){ return v.toFixed(2); }, by.faithfulness ? by.faithfulness.optimized*100 : 0);
+    setCard("mCtx","mCtxD","mCtxBar", by.context_precision,
+      function(v){ return v.toFixed(2); }, by.context_precision ? by.context_precision.optimized*100 : 0);
+    setCard("mP95","mP95D","mP95Bar", by.p95_latency_ms,
+      function(v){ return (v/1000).toFixed(2) + "<small>s</small>"; },
+      by.p95_latency_ms && by.p95_latency_ms.baseline ? by.p95_latency_ms.optimized/by.p95_latency_ms.baseline*100 : 0);
+    if (by.token_reduction_percent){
+      $("mTok").innerHTML = "−" + by.token_reduction_percent.optimized + "<small>%</small>";
+      if (by.avg_tokens_per_query) $("mTokD").innerHTML = "<b>" +
+        by.avg_tokens_per_query.optimized.toLocaleString() + "</b> vs. " +
+        by.avg_tokens_per_query.baseline.toLocaleString() + " tokens/query";
+      $("mTokBar").style.width = by.token_reduction_percent.optimized + "%";
+    }
+    $("benchIntro").textContent = d.note +
+      " Loaded live from GET /api/benchmarks — these are demo numbers, not measured results.";
+    $("tableTitle").textContent = "Baseline vs. adaptive scheduler (live backend · demo numbers)";
+    $("benchBody").innerHTML = d.benchmarks.map(function(m){
+      return '<tr><td class="metric">' + m.metric.replace(/_/g, " ") +
+        '</td><td>' + m.baseline + '</td><td>' + m.optimized +
+        '</td><td class="delta">' + m.improvement + '</td></tr>';
+    }).join("");
+  }
+
+  async function loadBenchmarks(){
+    if (liveBenchmarks || benchLoading) return;
+    benchLoading = true;
+    try { renderLiveBenchmarks(await fetchJson("/api/benchmarks")); }
+    catch (e) { /* keep simulated benchmark cards */ }
+    finally { benchLoading = false; }
+  }
+
+  async function checkBackend(){
+    try {
+      await fetchJson("/health");
+      setBackendStatus(true);
+      await loadBenchmarks();
+      run(false);
+    } catch (e) { setBackendStatus(false); }
+  }
+
+  /* ---------------- presets ---------------- */
+  var PRESETS = [
+    {
+      id:"hotpot", label:"HotpotQA · 2-hop", name:"Comparison question",
+      query:"Were Scott Derrickson and Ed Wood of the same nationality?",
+      answer:"Yes. Scott Derrickson is an American film director, and Ed Wood was also an American filmmaker. Both held United States nationality, so they were of the same nationality.",
+      chunks:[
+        {t:"Scott Derrickson", s:0.94, kept:true,  p:"Scott Derrickson (born July 16, 1966) is an American film director, screenwriter and producer, known for Sinister and Doctor Strange."},
+        {t:"Ed Wood", s:0.91, kept:true,  p:"Edward Davis Wood Jr. (1924–1978) was an American filmmaker, actor and author, often cited for Plan 9 from Outer Space."},
+        {t:"Doctor Strange (2016 film)", s:0.58, kept:false, p:"Doctor Strange is a 2016 American superhero film based on the Marvel Comics character of the same name."},
+        {t:"Plan 9 from Outer Space", s:0.52, kept:false, p:"Plan 9 from Outer Space is a 1957 American independent science fiction horror film written and directed by Ed Wood."}
+      ]
+    },
+    {
+      id:"musique", label:"MuSiQue · 3-hop", name:"Chained reasoning",
+      query:"Who is the spouse of the director of the film that won Best Picture at the 2020 Academy Awards?",
+      answer:"The film that won Best Picture at the 2020 Academy Awards is Parasite, directed by Bong Joon-ho. His spouse is screenwriter Jung Sun-young.",
+      chunks:[
+        {t:"92nd Academy Awards", s:0.93, kept:true,  p:"At the 92nd Academy Awards in 2020, Parasite won Best Picture — the first non-English-language film to do so."},
+        {t:"Parasite (2019 film)", s:0.90, kept:true,  p:"Parasite is a 2019 South Korean black comedy thriller film directed by Bong Joon-ho, who co-wrote the screenplay."},
+        {t:"Bong Joon-ho", s:0.88, kept:true,  p:"Bong Joon-ho (born 1969) is a South Korean filmmaker. He is married to screenwriter Jung Sun-young."},
+        {t:"Academy Award for Best Picture", s:0.49, kept:false, p:"The Academy Award for Best Picture is presented annually by the Academy of Motion Picture Arts and Sciences."}
+      ]
+    },
+    {
+      id:"bm25", label:"Simple lookup", name:"BM25 path",
+      query:"vLLM PagedAttention KV cache block size default",
+      answer:"vLLM's PagedAttention manages the KV cache in fixed-size blocks; the default block size is 16 tokens per block, configurable at engine startup.",
+      chunks:[
+        {t:"vLLM docs — PagedAttention", s:0.87, kept:true,  p:"PagedAttention partitions the KV cache of each sequence into blocks, each block containing the keys and values for a fixed number of tokens (default block size: 16)."},
+        {t:"vLLM engine arguments", s:0.74, kept:true,  p:"--block-size sets the token block size for the KV cache. Larger blocks reduce metadata overhead; smaller blocks reduce fragmentation."},
+        {t:"Attention kernels overview", s:0.41, kept:false, p:"FlashAttention computes exact attention with IO-awareness, tiling the computation to reduce HBM reads and writes."}
+      ]
+    },
+    {
+      id:"cache", label:"Repeat query", name:"Semantic cache hit",
+      query:"What is the capital of France?",
+      answer:"The capital of France is Paris.",
+      chunks:[
+        {t:"Cached response · verified ✓", s:0.99, kept:true,  p:"Stored answer replayed from the semantic cache after passing a faithfulness check when first generated. No retrieval, no LLM call."}
+      ]
+    }
+  ];
+
+  /* semantic cache bank: past queries with stored answers */
+  var CACHE_BANK = [
+    "what is the capital of france",
+    "how does pagedattention work in vllm",
+    "what is retrieval augmented generation",
+    "who wrote the python programming language",
+    "what is the boiling point of water",
+    "explain transformer attention mechanism"
+  ];
+
+  var state = { preset: PRESETS[0], custom:false, result:null, timers:[] };
+
+  /* ---------------- complexity scoring ---------------- */
+  var HOP_CUES = ["same","both","between","compare","compared","difference","spouse","director of","author of",
+    "who is the","which of","more than","less than","before","after","mother","father","wife","husband",
+    "born in","located in","capital of the","won","founded by","written by","directed by","of the film",
+    "of the book","of the company","respectively","each other","versus"," vs ","and the"];
+  var REL_CUES = ["who","whom","whose","which","where","when","why","how many","how much","what year"];
+  var AMBIG = [" it "," its "," they "," them "," this "," that "," those "," these "," he "," she "," his "," her "];
+
+  function words(q){ return q.toLowerCase().replace(/[^a-z0-9\s'-]/g," ").split(/\s+/).filter(Boolean); }
+  function clamp01(x){ return Math.max(0, Math.min(1, x)); }
+
+  function scoreQuery(q){
+    var w = words(q), lower = " " + q.toLowerCase() + " ";
+    var len = clamp01(w.length / 26);
+    var entities = (q.match(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*/g) || [])
+      .filter(function(e){ return !/^(Were|Who|What|Which|Where|When|Why|How|The|Is|Are|Did|Do|Does)$/.test(e); }).length;
+    var ent = clamp01(entities / 3);
+    var hopHits = HOP_CUES.filter(function(c){ return lower.indexOf(c) !== -1; }).length;
+    var hop = clamp01(hopHits / 2.6);
+    var relHits = REL_CUES.filter(function(c){ return lower.indexOf(" " + c + " ") !== -1 || lower.indexOf(" " + c) === 0; }).length;
+    var rel = clamp01(relHits / 2);
+    var ambHits = AMBIG.filter(function(c){ return lower.indexOf(c) !== -1; }).length;
+    var amb = clamp01(ambHits / 3);
+    var numeric = /\d/.test(q) ? 0.55 : 0.08;
+    var score = clamp01(0.14*len + 0.28*ent + 0.38*hop + 0.10*rel + 0.06*amb + 0.04*numeric);
+    return {
+      score: score,
+      features: [
+        {name:"Multi-hop cues", sub:"relational chains, comparisons", v:hop, raw:hopHits + " cues"},
+        {name:"Named entities", sub:"people, works, places to resolve", v:ent, raw:entities + " found"},
+        {name:"Query length", sub:w.length + " tokens", v:len, raw:w.length + " tok"},
+        {name:"Relational question", sub:"who / which / where structure", v:rel, raw:relHits + " markers"},
+        {name:"Ambiguity", sub:"pronouns needing coreference", v:amb, raw:ambHits + " pronouns"},
+        {name:"Numeric / temporal", sub:"dates, counts, thresholds", v:numeric, raw:/\d/.test(q) ? "present" : "absent"}
+      ]
+    };
+  }
+
+  function cacheSimilarity(q){
+    var qw = {};
+    words(q).forEach(function(w){ qw[w] = true; });
+    var best = 0, bestEntry = "";
+    CACHE_BANK.forEach(function(entry){
+      var ew = entry.split(/\s+/), inter = 0;
+      ew.forEach(function(w){ if (qw[w]) inter++; });
+      var union = Object.keys(qw).length + ew.length - inter;
+      var j = union ? inter / union : 0;
+      /* containment bonus: near-duplicate phrasing */
+      var contain = inter / Math.max(ew.length, 1);
+      var sim = Math.max(j, contain * 0.97);
+      if (sim > best){ best = sim; bestEntry = entry; }
+    });
+    return { sim: clamp01(best), entry: bestEntry };
+  }
+
+  /* deterministic pseudo-random from string seed */
+  function seeded(str){
+    var h = 2166136261;
+    for (var i=0;i<str.length;i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return function(){ h = Math.imul(h ^ (h>>>15), 2246822519); h ^= h>>>13; return ((h>>>0) % 10000) / 10000; };
+  }
+
+  /* ---------------- core simulation ---------------- */
+  function simulate(){
+    var q = $("query").value.trim() || "What is retrieval augmented generation?";
+    var gamma = parseInt($("gamma").value, 10);
+    var cacheTh = parseFloat($("cacheTh").value);
+    var topk = parseInt($("topk").value, 10);
+    var scored = scoreQuery(q);
+    var cache = cacheSimilarity(q);
+    var route = cache.sim >= cacheTh ? "cache" : (scored.score < 0.38 ? "bm25" : "dense");
+
+    var preset = state.custom ? null : state.preset;
+    var answer, chunks;
+    if (preset && preset.query === q){
+      answer = preset.answer; chunks = preset.chunks;
+    } else if (route === "cache"){
+      answer = "Served from the semantic cache: this query is a near-duplicate of a previously verified answer, so the stored response is replayed with zero LLM tokens.";
+      chunks = [{t:"Cached response · verified ✓", s:cache.sim, kept:true,
+        p:"Matched cached query: \u201C" + cache.entry + "\u201D (similarity " + cache.sim.toFixed(2) + "). No retrieval, no generation."}];
+    } else {
+      var kw = words(q).filter(function(w){ return w.length > 3; }).slice(0,4).join(", ") || "the query terms";
+      answer = "Based on the retrieved context about " + kw + ", the answer combines the supporting passages above. (Simulated generation — in the real system the target model in vLLM produces this text, grounded in the reranked chunks.)";
+      chunks = [
+        {t:"Passage A — primary evidence", s:0.91, kept:true, p:"Simulated retrieved chunk most relevant to " + kw + ", ranked first after scoring."},
+        {t:"Passage B — supporting evidence", s:0.84, kept:true, p:"Second supporting passage providing the connecting fact needed to complete the reasoning chain."},
+        {t:"Passage C — partial match", s:0.63, kept:route==="bm25", p:"Topically related passage with overlapping keywords but weaker evidence for the actual question."},
+        {t:"Passage D — near miss", s:0.47, kept:false, p:"Semantically close but not answer-bearing; exactly the kind of chunk the reranker exists to drop."}
+      ];
+    }
+
+    /* speculative decoding trace */
+    var outTokens = answer.split(/\s+/).filter(Boolean);
+    var rnd = seeded(q + "|" + gamma);
+    var alphaTarget = route === "cache" ? 0 : (0.92 - scored.score * 0.20); /* harder query → lower acceptance */
+    var rounds = [], i = 0, accepted = 0, rejected = 0, rejectEvents = 0;
+    if (route !== "cache"){
+      while (i < outTokens.length){
+        var draft = outTokens.slice(i, i + gamma);
+        var acc = 0;
+        while (acc < draft.length && rnd() < alphaTarget) acc++;
+        var fullAccept = acc === draft.length;
+        rounds.push({ draft:draft, accepted:acc, resampled: fullAccept ? null : draft[acc] });
+        accepted += acc;
+        if (!fullAccept){ rejected += (draft.length - acc); rejectEvents++; }
+        i += fullAccept ? draft.length : acc + 1;
+        if (rounds.length > 60) break;
+      }
+    }
+    var alpha = (accepted + rejected) ? accepted / (accepted + rejected) : 0;
+    var decodeSpeedup = route === "cache" ? 0 : (outTokens.length * 21) / Math.max(rounds.length * 38, 1);
+
+    /* latency model (ms) */
+    var outN = Math.max(outTokens.length, 8);
+    var baseRetrieval = 210, baseRerank = 95, basePrefill = 240;
+    var baseDecode = outN * 21;
+    var baseLat = baseRetrieval + baseRerank + basePrefill + baseDecode;
+    var baseTtft = baseRetrieval + baseRerank + basePrefill;
+    var optLat, optTtft, breakdown;
+    if (route === "cache"){
+      optLat = 42; optTtft = 42;
+      breakdown = "Cache lookup 38 ms + replay 4 ms. Retrieval, reranking and generation are all skipped.";
+    } else if (route === "bm25"){
+      var bmRet = 26, bmPrefill = 95;
+      var bmDecode = rounds.length * 38;
+      optLat = 40 + bmRet + bmPrefill + bmDecode; optTtft = 40 + bmRet + bmPrefill;
+      breakdown = "Scoring + cache lookup 40 ms + BM25 search " + bmRet + " ms + prefill " + bmPrefill + " ms + speculative decode " + bmDecode + " ms (" + rounds.length + " verification rounds). No embedding call, no reranker.";
+    } else {
+      var dRet = 148, dRerank = 64, dPrefill = 130;
+      var dDecode = rounds.length * 38;
+      optLat = 40 + dRet + dRerank + dPrefill + dDecode; optTtft = 40 + dRet + dRerank + dPrefill;
+      breakdown = "Scoring + cache lookup 40 ms + dense search " + dRet + " ms + BGE rerank " + dRerank + " ms + prefill " + dPrefill + " ms + speculative decode " + dDecode + " ms (" + rounds.length + " verification rounds).";
+    }
+
+    /* token model */
+    var baseCtx = 3200;                       /* naive top-10 stuffing */
+    var optCtx = route === "cache" ? 0 : route === "bm25" ? 880 : topk * 340;
+    var baseTok = baseCtx + outN, optTok = optCtx + (route === "cache" ? 0 : outN);
+    var baseCost = baseCtx/1000000*0.60 + outN/1000000*1.80;
+    var optCost = route === "cache" ? 0.000004 : optCtx/1000000*0.60 + outN/1000000*1.80;
+
+    /* RAGAS-style per-query estimates */
+    var ragas = route === "cache" ? {f:0.96, c:0.95, r:0.94}
+      : route === "bm25" ? {f:0.88, c:0.79, r:0.87}
+      : { f: clamp01(0.93 - scored.score*0.07), c: clamp01(0.88 - Math.max(0, topk-3)*0.03), r: clamp01(0.92 - scored.score*0.05) };
+
+    return { q:q, gamma:gamma, cacheTh:cacheTh, topk:topk, scored:scored, cache:cache, route:route,
+      answer:answer, chunks:chunks, rounds:rounds, accepted:accepted, rejected:rejected, alpha:alpha,
+      decodeSpeedup:decodeSpeedup, outN:outN, baseLat:baseLat, optLat:optLat, baseTtft:baseTtft, optTtft:optTtft,
+      breakdown:breakdown, baseTok:baseTok, optTok:optTok, baseCost:baseCost, optCost:optCost, ragas:ragas };
+  }
+
+  /* ---------------- rendering ---------------- */
+  function fmtMs(ms){ return ms >= 1000 ? (ms/1000).toFixed(2) + " s" : Math.round(ms) + " ms"; }
+  function pctSaving(base, opt){ return base > 0 ? "−" + Math.round((1 - opt/base) * 100) + "%" : "—"; }
+
+  var ROUTE_META = {
+    cache:{ badge:"① Semantic cache hit", title:"Replay stored answer",
+      why:"This query is a near-duplicate of one already answered and faithfulness-verified. The scheduler replays the stored response — no retrieval, no LLM call, zero generation tokens." },
+    bm25:{ badge:"② BM25 only", title:"Cheap keyword path",
+      why:"Complexity is below the 0.38 threshold: this is a straightforward lookup. BM25 keyword search finds the passage without an embedding call or reranker, keeping the context small." },
+    dense:{ badge:"③ Dense + BGE reranker", title:"Full retrieval path",
+      why:"Complexity is at or above 0.38 — multi-hop or relational reasoning is likely. Dense vector search retrieves candidates and the BGE cross-encoder reranks them so only answer-bearing chunks reach the model." }
+  };
+
+  function render(r){
+    state.result = r;
+    /* gauge + verdict */
+    $("scoreNum").textContent = r.scored.score.toFixed(2);
+    $("gaugeArc").style.strokeDashoffset = (339.3 * (1 - r.scored.score)).toFixed(1);
+    var meta = ROUTE_META[r.route];
+    var badge = $("routeBadge");
+    badge.className = "route-badge " + r.route;
+    badge.textContent = meta.badge;
+    $("routeTitle").textContent = meta.title;
+    $("routeWhy").textContent = meta.why + (r.liveReason ? " Backend: " + r.liveReason : "");
+    $("cacheSimLine").textContent = r.liveRoute
+      ? "live backend route = " + r.liveRoute + "  ·  token saving = " + r.liveSaving + "%"
+      : "semantic-cache similarity = " + r.cache.sim.toFixed(2) +
+        "  ·  threshold = " + r.cacheTh.toFixed(2) + (r.cache.sim >= r.cacheTh ? "  →  HIT" : "  →  miss");
+    $("thCacheVal").textContent = r.cacheTh.toFixed(2);
+    ["Cache","Bm25","Dense"].forEach(function(k){ $("th"+k).classList.remove("on"); });
+    $("th" + (r.route==="cache"?"Cache":r.route==="bm25"?"Bm25":"Dense")).classList.add("on");
+
+    $("features").innerHTML = r.scored.features.map(function(f){
+      return '<div class="feat"><div class="fn">' + f.name + '<small>' + f.sub + '</small></div>' +
+        '<div class="bar"><i style="width:' + Math.round(f.v*100) + '%"></i></div>' +
+        '<div class="fv">' + f.v.toFixed(2) + '</div></div>';
+    }).join("");
+
+    /* pipeline steps */
+    var steps = [
+      {n:"Step 1", t:"Score complexity", p:"Feature-weighted scorer on CPU", ms:"2 ms", state:"done"},
+      {n:"Step 2", t:"Cache lookup", p:"Embedding similarity vs. stored queries", ms: r.route==="cache" ? "38 ms · HIT" : "38 ms · miss", state:"done"},
+      {n:"Step 3", t:"Retrieval", p: r.route==="cache" ? "Skipped — answer replayed" : r.route==="bm25" ? "BM25 keyword search, k=4" : "Dense vector search, k=50",
+        ms: r.route==="cache" ? "skipped" : r.route==="bm25" ? "26 ms" : "148 ms", state: r.route==="cache" ? "skipped" : "done"},
+      {n:"Step 4", t:"BGE rerank", p: r.route==="dense" ? "Cross-encoder keeps top-" + r.topk : "Not needed on this path",
+        ms: r.route==="dense" ? "64 ms" : "skipped", state: r.route==="dense" ? "done" : "skipped"},
+      {n:"Step 5", t:"Generate", p: r.route==="cache" ? "Stored response returned" : "Speculative decoding, γ=" + r.gamma,
+        ms: r.route==="cache" ? "4 ms" : fmtMs(r.rounds.length*38), state:"done"}
+    ];
+    $("steps").innerHTML = steps.map(function(s){
+      return '<div class="step ' + s.state + '"><div class="sn">' + s.n + (s.state==="done" ? " ✓" : "") + '</div>' +
+        '<h4>' + s.t + '</h4><p>' + s.p + '</p><div class="ms">' + s.ms + '</div></div>';
+    }).join("");
+
+    /* chunks */
+    $("retrievalTitle").textContent = r.route==="cache" ? "Semantic cache" :
+      r.route==="bm25" ? "BM25 results" : "Dense retrieval → BGE rerank";
+    $("retrievalHint").textContent = r.route==="cache"
+      ? "One stored entry matched above threshold. Nothing was retrieved or generated."
+      : r.route==="bm25"
+      ? "Keyword-ranked passages. Small context, no reranker needed for a lookup query."
+      : "Vector search returned 50 candidates; the BGE cross-encoder kept the top-" + r.topk + " and dropped the near-misses.";
+    var shown = r.route==="dense" ? r.chunks : r.chunks;
+    $("chunks").innerHTML = shown.map(function(c, idx){
+      var kept = r.route==="dense" ? idx < r.topk : c.kept;
+      var scoreLabel = r.route==="cache" ? "sim " + c.s.toFixed(2)
+        : r.route==="bm25" ? "BM25 " + (c.s*14).toFixed(1) : "BGE " + c.s.toFixed(2);
+      return '<div class="chunk"><div class="chunk-head"><span class="ct">' + c.t + '</span>' +
+        '<span class="cs">' + scoreLabel + '</span></div><p>' + c.p + '</p>' +
+        '<div class="meta"><span class="tagchip ' + (kept ? "kept" : "dropped") + '">' +
+        (kept ? "✓ in context" : r.route==="dense" ? "✕ dropped by reranker" : "✕ below context cutoff") + '</span></div></div>';
+    }).join("");
+
+    /* answer + ragas */
+    $("answerLabel").textContent = r.route==="cache" ? "Semantic cache · verified answer replay"
+      : "vLLM · target model · speculative decoding γ=" + r.gamma;
+    $("answerText").textContent = r.answer;
+    $("ragFaith").textContent = r.ragas.f.toFixed(2);
+    $("ragCtx").textContent = r.ragas.c.toFixed(2);
+    $("ragRel").textContent = r.ragas.r.toFixed(2);
+
+    /* latency + cost bars */
+    function bar(baseId, optId, base, opt){
+      var max = Math.max(base, opt, 1);
+      $(baseId).style.width = Math.max(2, base/max*100) + "%";
+      $(optId).style.width = Math.max(2, opt/max*100) + "%";
+    }
+    bar("latBaseBar","latOptBar", r.baseLat, r.optLat);
+    $("latBase").textContent = fmtMs(r.baseLat); $("latOpt").textContent = fmtMs(r.optLat);
+    $("latSaving").textContent = pctSaving(r.baseLat, r.optLat) + " faster";
+    bar("ttftBaseBar","ttftOptBar", r.baseTtft, r.optTtft);
+    $("ttftBase").textContent = fmtMs(r.baseTtft); $("ttftOpt").textContent = fmtMs(r.optTtft);
+    $("ttftSaving").textContent = pctSaving(r.baseTtft, r.optTtft);
+    $("latBreakdown").textContent = "Scheduled path: " + r.breakdown;
+
+    bar("tokBaseBar","tokOptBar", r.baseTok, r.optTok);
+    $("tokBase").textContent = r.baseTok.toLocaleString() + " tok";
+    $("tokOpt").textContent = r.optTok.toLocaleString() + " tok";
+    $("tokSaving").textContent = pctSaving(r.baseTok, r.optTok) + " tokens";
+    bar("costBaseBar","costOptBar", r.baseCost, r.optCost);
+    $("costBase").textContent = "$" + r.baseCost.toFixed(4);
+    $("costOpt").textContent = "$" + r.optCost.toFixed(4);
+    $("costSaving").textContent = pctSaving(r.baseCost, r.optCost) + " cost";
+    var monthly = (r.baseCost - r.optCost) * 1000000 * 30;
+    $("monthlySaving").textContent = "$" + Math.round(monthly).toLocaleString();
+
+    /* speculative stats */
+    if (r.route === "cache"){
+      $("stRounds").textContent = "0";
+      $("stAccepted").textContent = "0";
+      $("stRejected").textContent = "0";
+      $("stAcceptRate").textContent = "—";
+      $("stSpeedup").textContent = "∞";
+      $("specNote").textContent = "Cache hit: generation is skipped entirely, so there is nothing to speculate. This is the cheapest possible decode — zero tokens.";
+    } else {
+      $("stRounds").textContent = r.rounds.length;
+      $("stAccepted").textContent = r.accepted;
+      $("stRejected").textContent = r.rejected;
+      $("stAcceptRate").textContent = Math.round(r.alpha*100) + "%";
+      $("stSpeedup").textContent = r.decodeSpeedup.toFixed(2) + "×";
+      $("specNote").textContent = r.liveSpec
+        ? "Live backend POST /api/speculative: " + r.liveSpec.accepted_tokens + "/" +
+          r.liveSpec.draft_tokens + " draft tokens accepted (" +
+          Math.round(r.liveSpec.acceptance_rate_actual*100) + "%), speedup estimate " +
+          r.liveSpec.speedup_estimate + "×. The backend simulates draft acceptance — no real model is called."
+        : "The draft model proposed " + (r.accepted + r.rejected) + " tokens across " + r.rounds.length +
+        " rounds; the target accepted " + r.accepted + " and resampled the rest. " + r.outN +
+        " output tokens needed only " + r.rounds.length + " target-model passes instead of " + r.outN +
+        " — with an identical output distribution (lossless rejection sampling). Try raising γ: more tokens per round, but a lower acceptance rate on hard queries.";
+    }
+  }
+
+  /* token stream animation */
+  function clearTimers(){ state.timers.forEach(clearTimeout); state.timers = []; }
+  function playTokens(animate){
+    var r = state.result; if (!r) return;
+    clearTimers();
+    var stream = $("tokenStream");
+    stream.innerHTML = "";
+    if (r.route === "cache"){
+      stream.innerHTML = '<span class="tok accepted">⚡ cache hit — answer replayed, 0 tokens generated</span>';
+      return;
+    }
+    var delay = 0, stepMs = animate && !reduced ? 420 : 0;
+    r.rounds.forEach(function(round, ri){
+      (function(round, ri, at){
+        var t = setTimeout(function(){
+          if (ri > 0){
+            var sep = document.createElement("div");
+            sep.className = "round-sep";
+            sep.innerHTML = "<span>round " + (ri+1) + "</span>";
+            stream.appendChild(sep);
+          }
+          var els = round.draft.map(function(tok){
+            var el = document.createElement("span");
+            el.className = "tok draft"; el.textContent = tok;
+            stream.appendChild(el); return el;
+          });
+          var verify = function(){
+            els.forEach(function(el, idx){
+              if (round.flags) el.className = "tok " + (round.flags[idx] ? "accepted" : "rejected");
+              else if (idx < round.accepted) el.className = "tok accepted";
+              else if (idx === round.accepted && round.resampled !== null) el.className = "tok resampled";
+              else el.className = "tok rejected";
+            });
+          };
+          if (animate && !reduced) state.timers.push(setTimeout(verify, 300));
+          else verify();
+        }, at);
+        state.timers.push(t);
+      })(round, ri, delay);
+      delay += stepMs;
+    });
+  }
+
+  async function run(animate){
+    var seq = ++runSeq;
+    var r = simulate();
+    render(r);
+    playTokens(animate);
+    try {
+      var routeData = await fetchJson("/api/route", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({query: r.q})
+      });
+      if (seq !== runSeq) return;
+      applyLiveRoute(r, routeData);
+      if (r.route !== "cache"){
+        var specData = await fetchJson("/api/speculative", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({num_tokens: Math.max(r.outN, 1), acceptance_rate: 0.8})
+        });
+        if (seq !== runSeq) return;
+        applyLiveSpec(r, specData);
+      }
+      setBackendStatus(true);
+      loadBenchmarks();
+      render(r);
+      playTokens(animate);
+    } catch (e) {
+      /* backend down: simulated result above stays, badge shows how to start it */
+      if (seq === runSeq) setBackendStatus(false);
+    }
+  }
+
+  /* ---------------- presets UI ---------------- */
+  var presetsEl = $("presets");
+  PRESETS.forEach(function(p, idx){
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "preset" + (idx === 0 ? " active" : "");
+    b.innerHTML = "<small>" + p.label + "</small>" + p.name;
+    b.addEventListener("click", function(){
+      state.preset = p; state.custom = false;
+      $("query").value = p.query;
+      presetsEl.querySelectorAll(".preset").forEach(function(x){ x.classList.remove("active"); });
+      b.classList.add("active");
+      run(true);
+    });
+    presetsEl.appendChild(b);
+  });
+
+  $("query").value = PRESETS[0].query;
+  var typingTimer = null;
+  $("query").addEventListener("input", function(){
+    var v = $("query").value;
+    var match = PRESETS.filter(function(p){ return p.query === v; })[0];
+    state.custom = !match;
+    if (match) state.preset = match;
+    presetsEl.querySelectorAll(".preset").forEach(function(x, idx){
+      x.classList.toggle("active", !!match && PRESETS[idx] === match);
+    });
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(function(){ run(false); }, 350);
+  });
+
+  function bindSlider(id, valId, fmt){
+    $(id).addEventListener("input", function(){
+      $(valId).textContent = fmt($(id).value);
+      run(false);
+    });
+  }
+  bindSlider("gamma","gammaVal", function(v){ return v; });
+  bindSlider("cacheTh","cacheVal", function(v){ return parseFloat(v).toFixed(2); });
+  bindSlider("topk","topkVal", function(v){ return v; });
+
+  $("runBtn").addEventListener("click", function(){ run(true); });
+  $("replayBtn").addEventListener("click", function(){ playTokens(true); });
+
+  /* ---------------- benchmark ---------------- */
+  var BENCH = {
+    hotpot: {
+      intro:"500 HotpotQA-style two-hop questions (comparison + bridge entities), simulated query mix including repeat and lookup traffic. Baseline = dense retrieval, top-10 context, plain autoregressive decoding. Adaptive = this scheduler. RAGAS metrics scored on the simulated outputs.",
+      faith:0.89, faithBase:0.81, ctx:0.82, ctxBase:0.64, p95:1.46, p95Base:2.84, tokCut:42, tokBase:3410, tokOpt:1980,
+      mix:[18,34,48],
+      rows:[
+        ["Faithfulness","claims grounded in retrieved context","0.81","0.89","+0.08"],
+        ["Context precision","share of retrieved chunks that are relevant","0.64","0.82","+0.18"],
+        ["Answer relevancy","answer addresses the actual question","0.84","0.88","+0.04"],
+        ["p50 latency","","1.92 s","0.98 s","−49%"],
+        ["p95 latency","","2.84 s","1.46 s","−49%"],
+        ["Tokens / query","context + output, mean","3,410","1,980","−42%"],
+        ["Cost / 1k queries","blended simulated rate","$2.41","$1.38","−43%"],
+        ["Draft acceptance rate α","speculative decoding","—","71%","γ = 5"]
+      ],
+      mixNote:"52% of queries never touch the reranker or the full context window — that is where the token saving comes from, while the hard 48% get better context than the baseline gives everything."
+    },
+    musique: {
+      intro:"500 MuSiQue-style questions with 2–4 chained reasoning hops — deliberately harder retrieval, so more traffic routes to the dense + reranker path and draft acceptance drops. Same baseline and scheduler as the HotpotQA-style split.",
+      faith:0.85, faithBase:0.74, ctx:0.76, ctxBase:0.55, p95:1.89, p95Base:3.42, tokCut:39, tokBase:3980, tokOpt:2410,
+      mix:[11,22,67],
+      rows:[
+        ["Faithfulness","claims grounded in retrieved context","0.74","0.85","+0.11"],
+        ["Context precision","share of retrieved chunks that are relevant","0.55","0.76","+0.21"],
+        ["Answer relevancy","answer addresses the actual question","0.79","0.85","+0.06"],
+        ["p50 latency","","2.31 s","1.24 s","−46%"],
+        ["p95 latency","","3.42 s","1.89 s","−45%"],
+        ["Tokens / query","context + output, mean","3,980","2,410","−39%"],
+        ["Cost / 1k queries","blended simulated rate","$2.86","$1.71","−40%"],
+        ["Draft acceptance rate α","speculative decoding","—","63%","γ = 5"]
+      ],
+      mixNote:"Harder questions shift the mix toward the dense path (67%), so savings shrink a little — but context precision gains grow, because reranking matters most exactly when retrieval is hard."
+    }
+  };
+
+  function renderBench(key){
+    if (liveBenchmarks){ renderLiveBenchmarks(liveBenchmarks); return; }
+    var b = BENCH[key];
+    $("tabHotpot").classList.toggle("active", key === "hotpot");
+    $("tabMusique").classList.toggle("active", key === "musique");
+    $("benchIntro").textContent = b.intro;
+    $("mFaith").textContent = b.faith.toFixed(2);
+    $("mFaithD").innerHTML = "vs. <b>" + b.faithBase.toFixed(2) + "</b> baseline (+" + (b.faith-b.faithBase).toFixed(2) + ")";
+    $("mFaithBar").style.width = (b.faith*100) + "%";
+    $("mCtx").textContent = b.ctx.toFixed(2);
+    $("mCtxD").innerHTML = "vs. <b>" + b.ctxBase.toFixed(2) + "</b> baseline (+" + (b.ctx-b.ctxBase).toFixed(2) + ")";
+    $("mCtxBar").style.width = (b.ctx*100) + "%";
+    $("mP95").innerHTML = b.p95.toFixed(2) + "<small>s</small>";
+    $("mP95D").innerHTML = "vs. <b>" + b.p95Base.toFixed(2) + "s</b> baseline (−" + Math.round((1-b.p95/b.p95Base)*100) + "%)";
+    $("mP95Bar").style.width = Math.round(b.p95/b.p95Base*100) + "%";
+    $("mTok").innerHTML = "−" + b.tokCut + "<small>%</small>";
+    $("mTokD").innerHTML = "<b>" + b.tokOpt.toLocaleString() + "</b> vs. " + b.tokBase.toLocaleString() + " tokens/query";
+    $("mTokBar").style.width = b.tokCut + "%";
+    $("benchBody").innerHTML = b.rows.map(function(row){
+      return '<tr><td class="metric">' + row[0] + (row[1] ? "<small>" + row[1] + "</small>" : "") +
+        '</td><td>' + row[2] + '</td><td>' + row[3] + '</td><td class="delta">' + row[4] + '</td></tr>';
+    }).join("");
+    $("mixCache").style.width = b.mix[0] + "%";
+    $("mixBm25").style.width = b.mix[1] + "%";
+    $("mixDense").style.width = b.mix[2] + "%";
+    $("mixCacheV").textContent = b.mix[0] + "%";
+    $("mixBm25V").textContent = b.mix[1] + "%";
+    $("mixDenseV").textContent = b.mix[2] + "%";
+    $("mixNote").textContent = b.mixNote;
+  }
+  $("tabHotpot").addEventListener("click", function(){ renderBench("hotpot"); });
+  $("tabMusique").addEventListener("click", function(){ renderBench("musique"); });
+
+  /* initial state: fully rendered, tokens already settled */
+  renderBench("hotpot");
+  run(false);
+  checkBackend();
+})();
+</script>
+</body>
+</html>
